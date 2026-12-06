@@ -1,0 +1,46 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: visualci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    name: Corpus PDFs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7
+        with:
+          # VisualCI compares a pull request with its merge base.
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build the image
+        run: make build
+
+      # One scenario at a time, so that scenario outline rows keep their numbers.
+      - name: Run the release QA corpus
+        run: make test-corpus CONCURRENCY=1
+        env:
+          VISUALCI_OUT: ${{ github.workspace }}/visualci-out
+
+      - name: Upload the PDFs to VisualCI
+        if: ${{ !cancelled() }}
+        uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-out

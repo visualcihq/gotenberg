@@ -209,6 +209,7 @@ func InitializeScenario(ctx *godog.ScenarioContext) {
 		return ctx, nil
 	})
 	ctx.After(func(ctx context.Context, sc *godog.Scenario, err error) (context.Context, error) {
+		s.copyForVisualCI(sc)
 		if err != nil {
 			recordFailedScenario(sc)
 			s.keepWorkdir(sc)
