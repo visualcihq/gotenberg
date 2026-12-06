@@ -1,2 +1,6 @@
 project: visualcihq/gotenberg
 threshold: 0.1
+ignore:
+  # Chromium's default print header shows the date and time of the conversion.
+  - snapshots: "chromium/Invoice-site--2-A4-pages-/*"
+    rects: [{ x: 200, y: 20, width: 260, height: 40 }]
