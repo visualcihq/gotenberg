@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -51,26 +52,47 @@ func (s *scenario) copyForVisualCI(sc *godog.Scenario) {
 	if out == "" || s.workdir == "" {
 		return
 	}
-	dir := filepath.Join(out, visualciName(sc))
+	// A scenario can make several requests, each answered in a directory named
+	// after its random trace: order the PDFs by when they were written, and
+	// number the names that repeat.
+	type pdf struct {
+		path string
+		mod  int64
+	}
+	var pdfs []pdf
 	_ = filepath.Walk(s.workdir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || !strings.EqualFold(filepath.Ext(path), ".pdf") {
-			return nil
+		if err == nil && !info.IsDir() && strings.EqualFold(filepath.Ext(path), ".pdf") {
+			pdfs = append(pdfs, pdf{path, info.ModTime().UnixNano()})
 		}
-		dst := filepath.Join(dir, filepath.Base(path))
-		if errMk := os.MkdirAll(dir, 0o755); errMk != nil {
-			return nil
-		}
-		src, errOpen := os.Open(path)
-		if errOpen != nil {
-			return nil
-		}
-		defer src.Close()
-		f, errCreate := os.Create(dst)
-		if errCreate != nil {
-			return nil
-		}
-		defer f.Close()
-		_, _ = io.Copy(f, src)
 		return nil
 	})
+	sort.SliceStable(pdfs, func(i, j int) bool { return pdfs[i].mod < pdfs[j].mod })
+	dir := filepath.Join(out, visualciName(sc))
+	seen := map[string]int{}
+	for _, p := range pdfs {
+		base := filepath.Base(p.path)
+		seen[base]++
+		name := base
+		if n := seen[base]; n > 1 {
+			name = fmt.Sprintf("%s-%d.pdf", strings.TrimSuffix(base, filepath.Ext(base)), n)
+		}
+		copyFile(p.path, filepath.Join(dir, name))
+	}
+}
+
+func copyFile(from, to string) {
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return
+	}
+	src, err := os.Open(from)
+	if err != nil {
+		return
+	}
+	defer src.Close()
+	dst, err := os.Create(to)
+	if err != nil {
+		return
+	}
+	defer dst.Close()
+	_, _ = io.Copy(dst, src)
 }
